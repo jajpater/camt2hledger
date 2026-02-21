@@ -1,32 +1,34 @@
 # camt2hledger
 
-Interactieve web-applicatie voor het categoriseren van CAMT.053 banktransacties en exporteren naar **hledger journals**, **org-mode**, **Markdown** en **CSV**.
+Interactive web application for categorizing CAMT.053 bank transactions and exporting to **hledger journals**, **org-mode**, **Markdown**, and **CSV**.
 
-Laadt CAMT.053 XML-bestanden (ABN AMRO), biedt een web interface om transacties te categoriseren via regels of handmatige toewijzingen, en genereert een hledger-compatibel journal met saldo-asserties.
+Parses CAMT.053 XML files (ABN AMRO and other SEPA banks), provides a web interface to categorize transactions via rules or manual overrides, and generates an hledger-compatible journal with balance assertions.
 
-## Installatie
+[Nederlandse documentatie](README-nl.md)
+
+## Installation
 
 ### Nix (NixOS / Home Manager)
 
-Eenmalig uitproberen zonder te installeren:
+Try without installing:
 
 ```bash
-nix run github:jajpater/banktrans-to-hledger -- ~/Documenten/Belastingen/2025/ABN2025/
+nix run github:jajpater/camt2hledger -- ~/Documents/Taxes/2025/ABN2025/
 ```
 
-Permanent installeren via Home Manager (`flake.nix` of `home.nix`):
+Install permanently via Home Manager (`flake.nix` or `home.nix`):
 
 ```nix
 {
-  inputs.camt2hledger.url = "github:jajpater/banktrans-to-hledger";
+  inputs.camt2hledger.url = "github:jajpater/camt2hledger";
 
-  # In je outputs, waar je je Home Manager config definieert:
+  # In your outputs, where you define your Home Manager config:
   imports = [ inputs.camt2hledger.homeManagerModules.default ];
   programs.camt2hledger.enable = true;
 }
 ```
 
-Of als los package in NixOS of Home Manager:
+Or as a standalone package in NixOS or Home Manager:
 
 ```nix
 # NixOS (configuration.nix)
@@ -42,157 +44,128 @@ home.packages = [ inputs.camt2hledger.packages.x86_64-linux.default ];
 pip install -e .
 ```
 
-Dit installeert het `camt2hledger` commando in je venv of user-omgeving.
-
-## Quickstart
+## Quick start
 
 ```bash
-# Vanuit elke directory met CAMT XML-bestanden:
-camt2hledger ~/Documenten/Belastingen/2025/ABN2025/
-camt2hledger ~/Documenten/Belastingen/2025/Paypal2025/
+# Point at any directory containing CAMT XML files:
+camt2hledger ~/Documents/Taxes/2025/ABN2025/
 
-# Of vanuit de data-directory zelf:
+# Or run from the data directory itself:
 cd ABN2026 && camt2hledger
 
-# Opties:
-camt2hledger --port 8080 --host 0.0.0.0 --debug /pad/naar/xml/
+# Options:
+camt2hledger --port 8080 --host 0.0.0.0 --debug /path/to/xml/
 ```
 
-### Legacy (vanuit de project-directory)
+## Configuration
 
-```bash
-# Auto-detecteert jaarmappen (2025/, 2026/, etc.)
-python3 app.py
+### File locations
 
-# Specifiek jaar:
-python3 app.py --year 2025
-```
-
-## Configuratie
-
-### Waar staan welke bestanden?
-
-| Bestand | Locatie | Beschrijving |
+| File | Location | Description |
 |---|---|---|
-| `regels.rules` | `~/.config/camt2hledger/` | Categorisatieregels (gedeeld over alle datasets) |
-| `accounts.json` | `~/.config/camt2hledger/` | Handmatig toegevoegde categorieën (gedeeld) |
-| `*.xml` | data-directory | CAMT.053 XML-bestanden |
-| `overrides.json` | data-directory | Handmatige toewijzingen per transactie |
-| `camt.journal` | data-directory | Gegenereerd hledger journal |
+| `regels.rules` | `~/.config/camt2hledger/` | Categorization rules (shared across datasets) |
+| `accounts.json` | `~/.config/camt2hledger/` | Manually added account names (shared) |
+| `*.xml` | data directory | CAMT.053 XML files |
+| `overrides.json` | data directory | Per-transaction manual overrides |
+| `camt.journal` | data directory | Generated hledger journal |
 
-De **data-directory** is het argument aan `camt2hledger` (of de huidige directory als je geen argument geeft).
+The **data directory** is the argument to `camt2hledger` (or the current directory if omitted).
 
 ### Fallback
 
-Als `regels.rules` of `accounts.json` in de data-directory staat, wordt die gebruikt in plaats van de systeemconfig. Dit zorgt voor backward compatibility met de oude werkwijze (alles in dezelfde map).
+If `regels.rules` or `accounts.json` exists in the data directory, it takes precedence over the system config.
 
-### Configuratiemap aanmaken
+### Setting up the config directory
 
-Bij het eerste gebruik maakt `camt2hledger` automatisch `~/.config/camt2hledger/` aan. Kopieer je bestaande bestanden erheen om ze te delen:
+On first use, `camt2hledger` creates `~/.config/camt2hledger/` automatically. Copy your existing files there to share them across datasets:
 
 ```bash
 cp regels.rules accounts.json ~/.config/camt2hledger/
 ```
 
-## Projectstructuur
+## Project structure
 
-| Bestand | Beschrijving |
+| File | Description |
 |---|---|
-| `camt2hledger/` | Installeerbaar Python package |
-| `camt2hledger/cli.py` | CLI entry point (`camt2hledger` commando) |
+| `camt2hledger/cli.py` | CLI entry point (`camt2hledger` command) |
 | `camt2hledger/app.py` | Flask web interface (application factory) |
 | `camt2hledger/convert.py` | CAMT.053 parser, rules parser, journal writer |
-| `camt2hledger/templates/` | Jinja2 HTML-templates |
-| `pyproject.toml` | Package-definitie en dependencies (pip) |
+| `camt2hledger/templates/` | Jinja2 HTML templates |
+| `pyproject.toml` | Package definition and dependencies (pip) |
 | `flake.nix` | Nix flake: package, dev shell, Home Manager module |
-| `app.py` | Backward-compatible wrapper (legacy) |
-| `convert_camt_to_hledger.py` | Backward-compatible wrapper (legacy) |
-| `attic/` | Oude bestanden (BankTrans CSV-converter, etc.) |
 
 ## Web interface
 
-### Pagina's
+### Pages
 
-| Pagina | Beschrijving |
+| Page | Description |
 |---|---|
-| **Transacties** (`/`) | Overzicht met filters (categorie, bron, IBAN, richting, zoek), paginering, inline categorisering |
-| **Categoriseren** (`/categorize`) | Triage-modus: ongecategoriseerde transacties doorlopen met token-selectie en live preview. Filtert automatisch op uitgaven/inkomsten op basis van richting |
-| **Regels** (`/rules`) | Regeloverzicht met patroon, categorie, aantal matches |
-| **Regeleditor** (`/rules/<n>`, `/rules/new`) | Regel bewerken/aanmaken met klikbare tokens, AND/OR/NOT modus, live preview, eigen-rekening filter |
-| **Categorieën** (`/categories`) | Beheer: toevoegen, hernoemen, verwijderen, regels samenvoegen, totaalbedragen, export per categorie |
-| **Genereren** (`/generate`) | Journal genereren met opties (deduplicatie interne overboekingen), export alle transacties |
+| **Transactions** (`/`) | Overview with filters (account, source, IBAN, direction, search), pagination |
+| **Categorize** (`/categorize`) | Triage mode: walk through uncategorized transactions with token selection and live preview. Automatically filters accounts by debit/credit direction |
+| **Rules** (`/rules`) | Rules overview with pattern, account, match count |
+| **Rule editor** (`/rules/<n>`, `/rules/new`) | Edit/create rules with clickable tokens, AND/OR/NOT mode, live preview, own-account filter |
+| **Categories** (`/categories`) | Manage: add, rename, delete, merge rules, totals per category, export |
+| **Generate** (`/generate`) | Generate journal with options (deduplicate internal transfers), export all transactions |
 
-### Categorisatie-prioriteit
+### Categorization priority
 
-1. **Override** (uit `overrides.json`) — hoogste prioriteit
-2. **Rule match** (uit `regels.rules`) — eerste match wint
+1. **Override** (from `overrides.json`) — highest priority
+2. **Rule match** (from `regels.rules`) — first match wins
 3. **Default** (`te-categoriseren`) — fallback
 
-### Token-selectie
+### Token selection
 
-Bij het aanmaken van regels kun je tokens uit de transactie aanklikken om een regex-patroon te bouwen:
+When creating rules you can click tokens from the transaction to build a regex pattern:
 
-| Modus | Regex | Betekenis |
+| Mode | Regex | Meaning |
 |---|---|---|
-| **OF** | `TOKEN1\|TOKEN2` | Matcht als een van de tokens voorkomt |
-| **EN** | `(?=.*TOKEN1)(?=.*TOKEN2)` | Matcht alleen als alle tokens voorkomen |
-| **NIET** | `(?!.*TOKEN1)` | Matcht als het token niet voorkomt |
+| **OR** | `TOKEN1\|TOKEN2` | Matches if any token is present |
+| **AND** | `(?=.*TOKEN1)(?=.*TOKEN2)` | Matches only if all tokens are present |
+| **NOT** | `(?!.*TOKEN1)` | Matches if the token is absent |
 
-### Eigen-rekening filter
+### Own-account filter
 
-Regels kunnen beperkt worden tot transacties van een specifieke eigen rekening. Handig als dezelfde tegenpartij op verschillende rekeningen een andere categorie moet krijgen.
+Rules can be restricted to transactions from a specific own account. Useful when the same counterparty needs a different category on different accounts.
 
-### Interne overboekingen
+### Internal transfers
 
-Overboekingen tussen eigen rekeningen worden geboekt op `activa:bank:abn:<IBAN>` in plaats van uitgaven/inkomsten. Bij het genereren van het journal kan optioneel de CRDT-kant worden overgeslagen om dubbeltelling te voorkomen.
+Transfers between own accounts are posted to `activa:bank:abn:<IBAN>` instead of expense/income accounts. When generating the journal, the credit side can optionally be skipped to prevent double counting.
 
-### Totalen per categorie
+### Totals per category
 
-De categoriepagina toont het totaalbedrag per categorie (DBIT negatief, CRDT positief). Dit totaal wordt ook meegenomen in alle exportformaten.
+The categories page shows the total amount per category (debit negative, credit positive). These totals are included in all export formats.
 
 ## Export
 
-Transacties kunnen geexporteerd worden per categorie (vanuit de categoriepagina) of als geheel (vanuit de genereerpagina) in drie formaten:
+Transactions can be exported per category (from the categories page) or in bulk (from the generate page) in three formats:
 
-| Formaat | Beschrijving |
+| Format | Description |
 |---|---|
-| **Org** | Org-mode tabellen met `#+TBLFM` formule voor dynamisch totaal (`C-c C-c` in Emacs) |
-| **Markdown** | Markdown-tabellen met vetgedrukte totaalrij |
-| **CSV** | CSV met totaalrij per sectie |
+| **Org** | Org-mode tables with `#+TBLFM` formula for dynamic totals (`C-c C-c` in Emacs) |
+| **Markdown** | Markdown tables with bold total row |
+| **CSV** | CSV with total row per section |
 
-Elke export bevat een totaalrij onderaan elke categorie-sectie met het berekende bedrag.
+### Column levels
 
-### Kolomniveaus
-
-| Niveau | Kolommen |
+| Level | Columns |
 |---|---|
-| **Minimaal** | Datum, Bedrag, Tegenpartij, Omschrijving |
-| **Standaard** | Datum, Bedrag, Tegenpartij, Omschrijving, Tegenpartij IBAN |
-| **Alles** | Datum, Bedrag, Valuta, Richting, Tegenpartij, Tegenpartij IBAN, Omschrijving, Eigen IBAN, Bankreferentie, Categorie, Bron |
-
-### Org-mode totaalformule
-
-In de org-export bevat elke tabel een voorberekend totaal en een `#+TBLFM`-formule:
-
-```
-#+TBLFM: @>$2=vsum(@I..@II);%.2f
-```
-
-Open het bestand in Emacs en druk `C-c C-c` op de formule om het totaal te herberekenen en te verifiëren.
+| **Minimal** | Date, Amount, Counterparty, Description |
+| **Standard** | Date, Amount, Counterparty, Description, Counterparty IBAN |
+| **All** | Date, Amount, Currency, Direction, Counterparty, Counterparty IBAN, Description, Own IBAN, Bank Reference, Category, Source |
 
 ## CAMT.053 parser
 
-De parser verwerkt ABN AMRO CAMT.053 XML met ondersteuning voor:
+The parser handles ABN AMRO CAMT.053 XML with support for:
 
-- **Standaard SEPA**: tegenpartij uit `RltdPties`, omschrijving uit `RmtInf/Ustrd`
-- **Gestructureerde remittance** (Belastingdienst e.a.): betalingskenmerk uit `RmtInf/Strd`
-- **Betaalpas (BEA/GEA)**: winkel en locatie uit `AddtlNtryInf`
-- **SEPA gestructureerd**: naam/IBAN/omschrijving uit `/TRTP/.../NAME/.../REMI/...`
-- **Ultimate debtor/creditor**: echte tegenpartij bij payment processors (Pay.nl e.d.)
-- **Saldo's**: sluitbalansen (CLBD) voor hledger balance assertions
-- **Stabiele transactie-ID's**: gebaseerd op `AcctSvcrRef` (bankreferentie), niet op geparsede velden
+- **Standard SEPA**: counterparty from `RltdPties`, description from `RmtInf/Ustrd`
+- **Structured remittance** (tax authority etc.): payment reference from `RmtInf/Strd`
+- **Debit card (BEA/GEA)**: merchant and location from `AddtlNtryInf`
+- **SEPA structured**: name/IBAN/description from `/TRTP/.../NAME/.../REMI/...`
+- **Ultimate debtor/creditor**: real counterparty for payment processors (e.g. Pay.nl)
+- **Balances**: closing balances (CLBD) for hledger balance assertions
+- **Stable transaction IDs**: based on `AcctSvcrRef` (bank reference), not parsed fields
 
-## CLI-gebruik
+## CLI usage
 
 ### Web interface
 
@@ -200,14 +173,14 @@ De parser verwerkt ABN AMRO CAMT.053 XML met ondersteuning voor:
 camt2hledger [data_dir] [--port PORT] [--host HOST] [--debug]
 ```
 
-| Optie | Default | Beschrijving |
+| Option | Default | Description |
 |---|---|---|
-| `data_dir` | `.` | Directory met CAMT XML-bestanden |
-| `--port` | `5000` | Poort voor de webserver |
-| `--host` | `127.0.0.1` | Host voor de webserver |
-| `--debug` | uit | Flask debug mode |
+| `data_dir` | `.` | Directory containing CAMT XML files |
+| `--port` | `5000` | Web server port |
+| `--host` | `127.0.0.1` | Web server host |
+| `--debug` | off | Flask debug mode |
 
-### Standalone converter (zonder web interface)
+### Standalone converter (no web interface)
 
 ```bash
 python3 -m camt2hledger.convert \
@@ -218,16 +191,16 @@ python3 -m camt2hledger.convert \
   --skip-internal-crdt
 ```
 
-| Optie | Default | Beschrijving |
+| Option | Default | Description |
 |---|---|---|
-| `--input` | (verplicht) | Een of meer CAMT.053 XML-bestanden |
-| `--rules` | (verplicht) | Rules file |
-| `--output` | (verplicht) | Output journal bestand |
-| `--bank` | `abn` | Label in accountnaam: `activa:bank:<bank>:<IBAN>` |
-| `--default-account` | `te-categoriseren` | Fallback als geen regel matcht |
-| `--skip-internal-crdt` | uit | CRDT-kant van interne overboekingen overslaan |
+| `--input` | (required) | One or more CAMT.053 XML files |
+| `--rules` | (required) | Rules file |
+| `--output` | (required) | Output journal file |
+| `--bank` | `abn` | Label in account name: `activa:bank:<bank>:<IBAN>` |
+| `--default-account` | `te-categoriseren` | Fallback when no rule matches |
+| `--skip-internal-crdt` | off | Skip credit side of internal transfers (deduplication) |
 
-## Verifiëren
+## Verify
 
 ```bash
 hledger -f camt.journal balance
@@ -235,12 +208,12 @@ hledger -f camt.journal register te-categoriseren
 hledger -f camt.journal incomestatement
 ```
 
-## Ontwikkelen
+## Development
 
 ```bash
-# Nix dev shell (Python + Flask beschikbaar):
+# Nix dev shell (Python + Flask available):
 nix develop
 
-# Of met pip:
+# Or with pip:
 pip install -e .
 ```
