@@ -80,15 +80,7 @@ Als `regels.rules` of `accounts.json` in de data-directory staat, wordt die gebr
 
 Bij het eerste gebruik maakt `camt2hledger` automatisch `~/.config/camt2hledger/` aan.
 
-**Met Home Manager (aanbevolen):** beheer configbestanden declaratief vanuit je (privé) NixOS-config repo:
-
-```nix
-# home.nix
-xdg.configFile."camt2hledger/regels.rules".source = ./camt2hledger/regels.rules;
-xdg.configFile."camt2hledger/accounts.json".source = ./camt2hledger/accounts.json;
-```
-
-Na `home-manager switch` staan de bestanden als symlinks in `~/.config/camt2hledger/`.
+**Met Home Manager (aanbevolen):** de bestanden regels.rules en accounts.json krijgen out of store symlinks naar nixos-config zodat nixos-config single source of truth wordt.
 
 **Zonder Nix:** kopieer je bestanden handmatig:
 

@@ -79,15 +79,7 @@ If `regels.rules` or `accounts.json` exists in the data directory, it takes prec
 
 On first use, `camt2hledger` creates `~/.config/camt2hledger/` automatically.
 
-**With Home Manager (recommended):** manage config files declaratively from your (private) NixOS config repo:
-
-```nix
-# home.nix
-xdg.configFile."camt2hledger/regels.rules".source = ./camt2hledger/regels.rules;
-xdg.configFile."camt2hledger/accounts.json".source = ./camt2hledger/accounts.json;
-```
-
-After `home-manager switch`, the files are symlinked into `~/.config/camt2hledger/`.
+**With Home Manager (recommended):** out of store symlinks to regels.rules en accounts.json so that nixos-config becomes single source of truth.
 
 **Without Nix:** copy your files manually:
 
