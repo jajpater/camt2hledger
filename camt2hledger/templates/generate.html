@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Journal genereren{% endblock %}
+
+{% block content %}
+<h1>Journal genereren</h1>
+
+<div class="card">
+    <h2>Samenvatting</h2>
+    <dl class="detail-grid">
+        <dt>Totaal transacties</dt>
+        <dd>{{ total }}</dd>
+        <dt>Via regels</dt>
+        <dd>{{ stats.rule }}</dd>
+        <dt>Handmatig (override)</dt>
+        <dd>{{ stats.override }}</dd>
+        <dt>Nog te categoriseren</dt>
+        <dd>{% if stats.default > 0 %}<strong style="color: var(--warning);">{{ stats.default }}</strong>{% else %}0{% endif %}</dd>
+        <dt>Saldo-asserties</dt>
+        <dd>{{ balance_count }}</dd>
+        <dt>Interne overboekingen (CRDT)</dt>
+        <dd>{{ internal_count }}</dd>
+        <dt>Uitvoerbestand</dt>
+        <dd><code>{{ journal_path }}</code></dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Opties</h2>
+    <label style="cursor:pointer;">
+        <input type="checkbox" id="skip-internal-crdt">
+        Interne overboekingen dedupliceren <span class="text-sm text-muted">(CRDT-kant overslaan, {{ internal_count }} transacties)</span>
+    </label>
+</div>
+
+<div id="gen-msg"></div>
+
+<button class="btn btn-success" id="gen-btn" onclick="generateJournal()">Journal genereren</button>
+
+<div id="gen-result" class="card mt-2" style="display: none;">
+    <h2>Resultaat</h2>
+    <dl class="detail-grid" id="result-details"></dl>
+</div>
+
+<div class="card mt-2">
+    <h2>Exporteer transacties per categorie</h2>
+    <div style="margin-bottom: 0.75rem;">
+        <label style="font-weight:600; margin-right: 0.5rem;">Formaat:</label>
+        <select id="export-format">
+            <option value="org">Org</option>
+            <option value="md">Markdown</option>
+            <option value="csv">CSV</option>
+        </select>
+    </div>
+    <div style="margin-bottom: 0.75rem;">
+        <label style="font-weight:600; display:block; margin-bottom: 0.25rem;">Kolommen:</label>
+        <label style="cursor:pointer; margin-right: 1rem;">
+            <input type="radio" name="export-columns" value="standard" checked> Standaard
+        </label>
+        <label style="cursor:pointer; margin-right: 1rem;">
+            <input type="radio" name="export-columns" value="minimal"> Minimaal
+        </label>
+        <label style="cursor:pointer;">
+            <input type="radio" name="export-columns" value="all"> Alles
+        </label>
+    </div>
+    <a class="btn btn-primary" id="export-btn" href="/api/export?format=org&columns=standard">Download</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function generateJournal() {
+    const btn = document.getElementById('gen-btn');
+    btn.disabled = true;
+    btn.textContent = 'Bezig...';
+
+    const skipInternal = document.getElementById('skip-internal-crdt').checked;
+
+    fetch('/api/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({skip_internal_crdt: skipInternal})
+    })
+    .then(r => r.json())
+    .then(data => {
+        btn.disabled = false;
+        btn.textContent = 'Journal genereren';
+
+        const msgEl = document.getElementById('gen-msg');
+        if (data.ok) {
+            let msg = 'Journal gegenereerd: ' + data.total + ' transacties';
+            if (data.skipped > 0) msg += ' (' + data.skipped + ' interne CRDT overgeslagen)';
+            msgEl.className = 'msg msg-success';
+            msgEl.textContent = msg;
+
+            const resultEl = document.getElementById('gen-result');
+            resultEl.style.display = 'block';
+            const details = document.getElementById('result-details');
+            let html =
+                '<dt>Bestand</dt><dd><code>' + data.path + '</code></dd>' +
+                '<dt>Totaal geschreven</dt><dd>' + data.total + '</dd>' +
+                '<dt>Via regels</dt><dd>' + data.stats.rule + '</dd>' +
+                '<dt>Handmatig</dt><dd>' + data.stats.override + '</dd>' +
+                '<dt>Niet gecategoriseerd</dt><dd>' + data.stats.default + '</dd>' +
+                '<dt>Saldo-asserties</dt><dd>' + data.balances + '</dd>';
+            if (data.skipped > 0) {
+                html += '<dt>Overgeslagen (intern CRDT)</dt><dd>' + data.skipped + '</dd>';
+            }
+            details.innerHTML = html;
+        } else {
+            msgEl.className = 'msg msg-error';
+            msgEl.textContent = data.error || 'Fout bij genereren';
+        }
+    });
+}
+
+function updateExportLink() {
+    const fmt = document.getElementById('export-format').value;
+    const cols = document.querySelector('input[name="export-columns"]:checked').value;
+    document.getElementById('export-btn').href = '/api/export?format=' + fmt + '&columns=' + cols;
+}
+document.getElementById('export-format').addEventListener('change', updateExportLink);
+document.querySelectorAll('input[name="export-columns"]').forEach(r => r.addEventListener('change', updateExportLink));
+</script>
+{% endblock %}

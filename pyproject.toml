@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camt2hledger"
+version = "0.1.0"
+description = "CAMT.053 XML naar hledger journal, met web UI voor categorisatie"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+]
+
+[project.scripts]
+camt2hledger = "camt2hledger.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["camt2hledger*"]
+
+[tool.setuptools.package-data]
+camt2hledger = ["templates/*.html"]

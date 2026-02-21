@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Categorieën{% endblock %}
+
+{% block content %}
+<div class="flex gap-1 items-center" style="justify-content: space-between;">
+    <h1>Categorieën <span class="text-muted text-sm">({{ categories|length }})</span></h1>
+</div>
+
+<div id="msg"></div>
+
+<div class="card">
+    <h2>Nieuwe categorie</h2>
+    <div class="flex gap-1 items-center">
+        <input type="text" id="new-cat" placeholder="uitgaven:..." style="width: 350px;"
+               onkeydown="if(event.key==='Enter')addCategory()">
+        <button class="btn btn-success" onclick="addCategory()">Toevoegen</button>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 0.5rem;">
+    <label style="font-weight:600; margin-right: 0.5rem;">Exportkolommen:</label>
+    <select id="cat-export-columns" onchange="updateExportLinks()">
+        <option value="standard" selected>Standaard</option>
+        <option value="minimal">Minimaal</option>
+        <option value="all">Alles</option>
+    </select>
+</div>
+
+<div class="card" style="padding: 0; overflow-x: auto;">
+<table>
+    <thead>
+        <tr>
+            <th>Categorie</th>
+            <th class="amount">Transacties</th>
+            <th class="amount">Totaal</th>
+            <th class="amount">Regels</th>
+            <th>Export</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for cat in categories %}
+        <tr id="row-{{ loop.index }}">
+            <td>
+                <span class="cat-name">{{ cat.name }}</span>
+            </td>
+            <td class="amount">
+                {% if cat.tx_count > 0 %}
+                <a href="/?account={{ cat.name }}">{{ cat.tx_count }}</a>
+                {% else %}
+                0
+                {% endif %}
+            </td>
+            <td class="amount">
+                {% if cat.tx_count > 0 %}
+                {{ "%.2f"|format(cat.total_amount) }}
+                {% endif %}
+            </td>
+            <td class="amount" style="white-space:nowrap">
+                {% if cat.rule_count == 0 %}
+                0
+                {% elif cat.rule_count == 1 %}
+                <a href="/rules/{{ cat.rule_indices[0] }}">1</a>
+                {% else %}
+                {% for ri in cat.rule_indices %}<a href="/rules/{{ ri }}" class="btn btn-outline btn-sm" style="padding:0.1rem 0.4rem; font-size:0.75rem;">{{ loop.index }}</a> {% endfor %}
+                <button class="btn btn-primary btn-sm" style="padding:0.1rem 0.5rem; font-size:0.75rem;" onclick="mergeRules('{{ cat.name }}')">Samenvoegen</button>
+                {% endif %}
+            </td>
+            <td style="white-space:nowrap">
+                {% if cat.tx_count > 0 %}
+                <a href="/api/export?format=org&category={{ cat.name|urlencode }}&columns=standard" class="btn btn-outline btn-sm export-link" data-cat="{{ cat.name|urlencode }}" data-fmt="org" style="padding:0.1rem 0.4rem; font-size:0.75rem;">org</a>
+                <a href="/api/export?format=md&category={{ cat.name|urlencode }}&columns=standard" class="btn btn-outline btn-sm export-link" data-cat="{{ cat.name|urlencode }}" data-fmt="md" style="padding:0.1rem 0.4rem; font-size:0.75rem;">md</a>
+                <a href="/api/export?format=csv&category={{ cat.name|urlencode }}&columns=standard" class="btn btn-outline btn-sm export-link" data-cat="{{ cat.name|urlencode }}" data-fmt="csv" style="padding:0.1rem 0.4rem; font-size:0.75rem;">csv</a>
+                {% endif %}
+            </td>
+            <td style="white-space:nowrap">
+                <button class="btn btn-outline btn-sm" onclick="startRename('{{ cat.name }}', this)">Hernoemen</button>
+                {% if cat.tx_count == 0 and cat.rule_count == 0 %}
+                <button class="btn btn-danger btn-sm" onclick="deleteCategory('{{ cat.name }}')">Verwijderen</button>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showMsg(text, ok) {
+    const el = document.getElementById('msg');
+    el.className = ok ? 'msg msg-success' : 'msg msg-error';
+    el.textContent = text;
+    if (ok) setTimeout(() => { el.className = 'msg'; }, 3000);
+}
+
+function addCategory() {
+    const input = document.getElementById('new-cat');
+    const name = input.value.trim();
+    if (!name) return;
+    fetch('/api/category', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: name})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Categorie toegevoegd: ' + name, true);
+            setTimeout(() => location.reload(), 500);
+        } else {
+            showMsg(data.error || 'Fout', false);
+        }
+    });
+}
+
+function startRename(oldName, btn) {
+    const td = btn.closest('tr').querySelector('.cat-name');
+    const current = td.textContent.trim();
+    td.innerHTML = '<input type="text" class="rename-input" value="' + current + '" style="width:300px;font-size:0.9rem;padding:0.2rem 0.4rem;">' +
+        ' <button class="btn btn-success btn-sm" onclick="doRename(\'' + oldName.replace(/'/g, "\\'") + '\', this)">OK</button>' +
+        ' <button class="btn btn-outline btn-sm" onclick="location.reload()">X</button>';
+    td.querySelector('input').focus();
+    td.querySelector('input').select();
+    td.querySelector('input').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') doRename(oldName, td.querySelector('.btn-success'));
+        if (e.key === 'Escape') location.reload();
+    });
+}
+
+function doRename(oldName, btn) {
+    const input = btn.closest('tr').querySelector('.rename-input');
+    const newName = input.value.trim();
+    if (!newName || newName === oldName) { location.reload(); return; }
+    fetch('/api/category/rename', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({old: oldName, new: newName})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Hernoemd: ' + oldName + ' → ' + newName +
+                ' (' + data.changed_rules + ' regels, ' + data.changed_overrides + ' overrides)', true);
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showMsg(data.error || 'Fout', false);
+        }
+    });
+}
+
+function mergeRules(account) {
+    if (!confirm('Regels voor "' + account + '" samenvoegen tot één regel met OR-patroon?')) return;
+    fetch('/api/rules/merge', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({account: account})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Samengevoegd! Nieuw patroon: ' + data.pattern, true);
+            setTimeout(() => location.reload(), 1500);
+        } else {
+            showMsg(data.error || 'Fout bij samenvoegen', false);
+        }
+    });
+}
+
+function updateExportLinks() {
+    const cols = document.getElementById('cat-export-columns').value;
+    document.querySelectorAll('.export-link').forEach(a => {
+        const cat = a.dataset.cat;
+        const fmt = a.dataset.fmt;
+        a.href = '/api/export?format=' + fmt + '&category=' + cat + '&columns=' + cols;
+    });
+}
+
+function deleteCategory(name) {
+    if (!confirm('Categorie "' + name + '" verwijderen?')) return;
+    fetch('/api/category/' + encodeURIComponent(name), {method: 'DELETE'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Verwijderd: ' + name, true);
+            setTimeout(() => location.reload(), 500);
+        }
+    });
+}
+</script>
+{% endblock %}

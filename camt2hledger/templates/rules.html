@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Regels{% endblock %}
+
+{% block head %}
+<style>
+    .container { max-width: 1600px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="flex gap-1 items-center" style="justify-content: space-between;">
+    <h1>Regels <span class="text-muted text-sm">({{ rules|length }})</span></h1>
+    <a href="/rules/new" class="btn btn-primary">Nieuwe regel</a>
+</div>
+
+<div class="card" style="padding: 0; overflow-x: auto;">
+<table>
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>Categorie</th>
+            <th>Patroon</th>
+            <th>Tegenpartijen / IBANs</th>
+            <th class="amount">Matches</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for rule in rules %}
+        <tr>
+            <td>{{ rule.index + 1 }}</td>
+            <td>{{ rule.account }}</td>
+            <td class="text-sm" style="font-family: monospace; max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ rule.pattern }}">
+                {{ rule.pattern }}
+                {% if rule.own_iban %}<br><span class="text-muted" style="font-family: inherit; font-size: 0.8em;">eigen: {{ rule.own_iban }}</span>{% endif %}
+            </td>
+            <td class="text-sm" style="max-width: 250px;">
+                {% for name in rule.names %}
+                <span>{{ name }}</span>{% if not loop.last %}, {% endif %}
+                {% endfor %}
+                {% if rule.ibans %}
+                <br>
+                {% for iban in rule.ibans %}
+                <span class="text-muted">{{ iban }}</span>{% if not loop.last %}, {% endif %}
+                {% endfor %}
+                {% endif %}
+            </td>
+            <td class="amount">{{ rule.match_count }}</td>
+            <td style="white-space:nowrap">
+                <a href="/rules/{{ rule.index }}" class="btn btn-outline btn-sm">Bewerken</a>
+                <button class="btn btn-danger btn-sm" onclick="deleteRule({{ rule.index }})">Verwijderen</button>
+            </td>
+        </tr>
+        {% endfor %}
+        {% if not rules %}
+        <tr><td colspan="6" class="text-muted" style="text-align:center; padding:2rem">Geen regels gevonden</td></tr>
+        {% endif %}
+    </tbody>
+</table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function deleteRule(index) {
+    if (!confirm('Weet je zeker dat je deze regel wilt verwijderen?')) return;
+    fetch('/api/rule/' + index, {method: 'DELETE'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) location.reload();
+        else alert(data.error || 'Fout bij verwijderen');
+    });
+}
+</script>
+{% endblock %}

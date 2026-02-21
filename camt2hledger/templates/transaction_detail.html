@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Transactie {{ tid }}{% endblock %}
+
+{% block content %}
+<h1>Transactie {{ tid }}</h1>
+
+<div class="card">
+    <dl class="detail-grid">
+        <dt>Datum</dt>
+        <dd>{{ tx.date }}</dd>
+        <dt>Bedrag</dt>
+        <dd class="amount {% if tx.direction == 'DBIT' %}amount-dbit{% else %}amount-crdt{% endif %}">
+            {% if tx.direction == 'DBIT' %}-{% endif %}{{ "%.2f"|format(tx.amount) }} {{ tx.currency }}
+        </dd>
+        <dt>Richting</dt>
+        <dd>{{ tx.direction }}</dd>
+        <dt>Eigen IBAN</dt>
+        <dd>{{ tx.own_iban or '—' }}</dd>
+        <dt>Tegenpartij</dt>
+        <dd>{{ tx.counterparty_name or '—' }}</dd>
+        <dt>Tegenpartij IBAN</dt>
+        <dd>{{ tx.counterparty_iban or '—' }}</dd>
+        <dt>Omschrijving</dt>
+        <dd>{{ tx.description or '—' }}</dd>
+        <dt>Categorie</dt>
+        <dd>
+            <strong>{{ category }}</strong>
+            <span class="badge badge-{{ source }}">{{ source }}</span>
+        </dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Eenmalige toewijzing</h2>
+    <p class="text-sm text-muted mb-1">Wijs deze transactie toe aan een specifieke categorie (override). Dit overschrijft de regel-match.</p>
+
+    <div id="override-msg"></div>
+
+    <div class="flex gap-1 items-center mt-1">
+        <input type="text" id="override-account" list="account-list" value="{{ category }}"
+               placeholder="Categorie..." style="width: 350px;">
+        <datalist id="account-list">
+            {% for acct in accounts %}
+            <option value="{{ acct }}">
+            {% endfor %}
+        </datalist>
+        <button class="btn btn-success" onclick="setOverride()">Opslaan</button>
+        {% if has_override %}
+        <button class="btn btn-danger btn-sm" onclick="removeOverride()">Override verwijderen</button>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <h2>Regel aanmaken</h2>
+    <p class="text-sm text-muted mb-1">Maak een nieuwe regel aan op basis van tokens uit deze transactie.</p>
+    <a href="/rules/new?from_tx={{ tid }}" class="btn btn-primary">Nieuwe regel vanuit deze transactie</a>
+</div>
+
+<div class="mt-2">
+    <a href="/">&laquo; Terug naar overzicht</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function setOverride() {
+    const account = document.getElementById('override-account').value.trim();
+    if (!account) return;
+    fetch('/api/override', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tx_id: '{{ tid }}', account: account})
+    })
+    .then(r => r.json())
+    .then(data => {
+        const el = document.getElementById('override-msg');
+        if (data.ok) {
+            el.className = 'msg msg-success';
+            el.textContent = 'Override opgeslagen: ' + account;
+        } else {
+            el.className = 'msg msg-error';
+            el.textContent = data.error || 'Fout bij opslaan';
+        }
+    });
+}
+
+function removeOverride() {
+    fetch('/api/override/{{ tid }}', {method: 'DELETE'})
+    .then(r => r.json())
+    .then(data => {
+        const el = document.getElementById('override-msg');
+        if (data.ok) {
+            el.className = 'msg msg-success';
+            el.textContent = 'Override verwijderd. Herlaad de pagina om de nieuwe categorie te zien.';
+        }
+    });
+}
+</script>
+{% endblock %}

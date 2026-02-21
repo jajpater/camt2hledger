@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}{% if is_new %}Nieuwe regel{% else %}Regel bewerken{% endif %}{% endblock %}
+
+{% block content %}
+<h1>{% if is_new %}Nieuwe regel{% else %}Regel bewerken{% endif %}</h1>
+
+<div id="msg"></div>
+
+{% if tokens %}
+<div class="card">
+    <h2>Tokens uit transactie</h2>
+    <p class="text-sm text-muted mb-1">Klik op tokens om ze aan het patroon toe te voegen.</p>
+    <div class="flex gap-1 items-center mb-1">
+        <span class="text-sm" style="font-weight:600;">Modus:</span>
+        <button type="button" class="btn btn-sm mode-btn active" id="mode-or" onclick="setMode('or')">OF (een van)</button>
+        <button type="button" class="btn btn-sm mode-btn" id="mode-and" onclick="setMode('and')">EN (alle)</button>
+        <button type="button" class="btn btn-sm mode-btn" id="mode-not" onclick="setMode('not')">NIET (uitsluiten)</button>
+    </div>
+    <div id="token-container">
+        {% for tok in tokens %}
+        <button type="button"
+                class="token-btn type-{{ tok.type }}"
+                data-token="{{ tok.text }}"
+                onclick="toggleToken(this)">{{ tok.text }}</button>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2>Patroon</h2>
+    <p class="text-sm text-muted mb-1">Regex patroon (case-insensitive). Wordt gematcht op: naam + IBAN + omschrijving.</p>
+    <input type="text" id="pattern-input" value="{{ rule.pattern_str }}"
+           placeholder="TOKEN1|TOKEN2|TOKEN3" style="width: 100%; font-family: monospace; font-size: 0.9rem;"
+           oninput="schedulePreview()">
+    <div id="pattern-error" class="text-sm mt-1" style="color: var(--danger);"></div>
+</div>
+
+<div class="card">
+    <h2>Categorie</h2>
+    <input type="text" id="account-input" list="account-list" value="{{ rule.account }}"
+           placeholder="uitgaven:..." style="width: 350px;">
+    <datalist id="account-list">
+        {% for acct in accounts %}
+        <option value="{{ acct }}">
+        {% endfor %}
+    </datalist>
+</div>
+
+<div class="card">
+    <h2>Eigen rekening <span class="text-muted text-sm">(optioneel)</span></h2>
+    <p class="text-sm text-muted mb-1">Alleen matchen op transacties van deze rekening.</p>
+    <select id="own-iban-input" style="width: 350px;" onchange="schedulePreview()">
+        <option value="">Alle rekeningen</option>
+        {% for iban in own_ibans %}
+        <option value="{{ iban }}" {% if rule.get('own_iban','') == iban %}selected{% endif %}>{{ iban }}</option>
+        {% endfor %}
+    </select>
+</div>
+
+<div class="flex gap-1 mt-1">
+    {% if is_new %}
+    <button class="btn btn-success" onclick="saveRule()">Regel aanmaken</button>
+    {% else %}
+    <button class="btn btn-success" onclick="saveRule()">Opslaan</button>
+    <button class="btn btn-danger" onclick="deleteRule()">Verwijderen</button>
+    {% endif %}
+    <a href="/rules" class="btn btn-outline">Annuleren</a>
+</div>
+
+<div class="card mt-2">
+    <h2>Preview <span id="preview-count" class="text-muted text-sm"></span></h2>
+    <div id="preview-list" class="preview-list">
+        {% if not is_new and matching %}
+        <table>
+            <thead>
+                <tr><th>Datum</th><th>Tegenpartij</th><th>IBAN</th><th>Omschrijving</th><th class="amount">Bedrag</th></tr>
+            </thead>
+            <tbody>
+                {% for item in matching %}
+                <tr>
+                    <td><a href="/tx/{{ item.id }}">{{ item.tx.date }}</a></td>
+                    <td>{{ item.tx.counterparty_name or '—' }}</td>
+                    <td class="text-sm text-muted">{{ item.tx.counterparty_iban or '' }}</td>
+                    <td class="text-sm">{{ clean_desc(item.tx.description) or '—' }}</td>
+                    <td class="amount {% if item.tx.direction == 'DBIT' %}amount-dbit{% else %}amount-crdt{% endif %}">
+                        {% if item.tx.direction == 'DBIT' %}-{% endif %}{{ "%.2f"|format(item.tx.amount) }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-muted text-sm">Voer een patroon in om matchende transacties te zien.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isNew = {{ 'true' if is_new else 'false' }};
+const ruleIndex = {{ index }};
+let previewTimer = null;
+let combineMode = 'or'; // 'or', 'and', 'not'
+
+function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function setMode(mode) {
+    combineMode = mode;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('mode-' + mode).classList.add('active');
+    rebuildPattern();
+}
+
+function getSelectedTokens() {
+    return Array.from(document.querySelectorAll('.token-btn.selected')).map(b => b.dataset.token);
+}
+
+function buildPattern(tokens) {
+    if (tokens.length === 0) return '';
+    const escaped = tokens.map(t => escapeRegex(t));
+    if (combineMode === 'or') {
+        return escaped.join('|');
+    } else if (combineMode === 'and') {
+        return escaped.map(t => '(?=.*' + t + ')').join('');
+    } else { // not
+        return escaped.map(t => '(?!.*' + t + ')').join('');
+    }
+}
+
+function rebuildPattern() {
+    const tokens = getSelectedTokens();
+    if (tokens.length > 0) {
+        document.getElementById('pattern-input').value = buildPattern(tokens);
+    }
+    schedulePreview();
+}
+
+function toggleToken(btn) {
+    btn.classList.toggle('selected');
+    rebuildPattern();
+}
+
+function schedulePreview() {
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(doPreview, 300);
+}
+
+function doPreview() {
+    const pattern = document.getElementById('pattern-input').value.trim();
+    const errEl = document.getElementById('pattern-error');
+    const countEl = document.getElementById('preview-count');
+    const listEl = document.getElementById('preview-list');
+
+    if (!pattern) {
+        listEl.innerHTML = '<p class="text-muted text-sm">Voer een patroon in om matchende transacties te zien.</p>';
+        countEl.textContent = '';
+        errEl.textContent = '';
+        return;
+    }
+
+    const ownIban = document.getElementById('own-iban-input') ? document.getElementById('own-iban-input').value : '';
+    let previewUrl = '/api/preview_rule?pattern=' + encodeURIComponent(pattern);
+    if (ownIban) previewUrl += '&own_iban=' + encodeURIComponent(ownIban);
+    fetch(previewUrl)
+    .then(r => r.json())
+    .then(data => {
+        if (data.error) { errEl.textContent = data.error; return; }
+        errEl.textContent = '';
+        countEl.textContent = '(' + data.count + ' transacties)';
+        if (data.matches.length === 0) {
+            listEl.innerHTML = '<p class="text-muted text-sm">Geen matches.</p>';
+            return;
+        }
+        let html = '<table><thead><tr><th>Datum</th><th>Tegenpartij</th><th>IBAN</th><th>Omschrijving</th><th class="amount">Bedrag</th></tr></thead><tbody>';
+        for (const m of data.matches) {
+            const cls = m.direction === 'DBIT' ? 'amount-dbit' : 'amount-crdt';
+            const sign = m.direction === 'DBIT' ? '-' : '';
+            html += '<tr>';
+            html += '<td><a href="/tx/' + m.id + '">' + m.date + '</a></td>';
+            html += '<td>' + m.counterparty_name + '</td>';
+            html += '<td class="text-sm text-muted">' + m.counterparty_iban + '</td>';
+            html += '<td class="text-sm">' + m.description + '</td>';
+            html += '<td class="amount ' + cls + '">' + sign + m.amount + '</td>';
+            html += '</tr>';
+        }
+        html += '</tbody></table>';
+        listEl.innerHTML = html;
+    });
+}
+
+function saveRule() {
+    const pattern = document.getElementById('pattern-input').value.trim();
+    const account = document.getElementById('account-input').value.trim();
+    const msgEl = document.getElementById('msg');
+
+    if (!pattern || !account) {
+        msgEl.className = 'msg msg-error';
+        msgEl.textContent = 'Patroon en categorie zijn verplicht.';
+        return;
+    }
+
+    let url, method;
+    if (isNew) {
+        url = '/api/rule';
+        method = 'POST';
+    } else {
+        url = '/api/rule/' + ruleIndex;
+        method = 'PUT';
+    }
+
+    fetch(url, {
+        method: method,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({pattern: pattern, account: account, own_iban: document.getElementById('own-iban-input') ? document.getElementById('own-iban-input').value : ''})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            msgEl.className = 'msg msg-success';
+            msgEl.textContent = isNew ? 'Regel aangemaakt!' : 'Regel opgeslagen!';
+            if (isNew) {
+                setTimeout(() => { window.location.href = '/rules/' + data.index; }, 500);
+            }
+        } else {
+            msgEl.className = 'msg msg-error';
+            msgEl.textContent = data.error || 'Fout bij opslaan';
+        }
+    });
+}
+
+function deleteRule() {
+    if (!confirm('Weet je zeker dat je deze regel wilt verwijderen?')) return;
+    fetch('/api/rule/' + ruleIndex, {method: 'DELETE'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) window.location.href = '/rules';
+        else alert(data.error || 'Fout bij verwijderen');
+    });
+}
+</script>
+{% endblock %}

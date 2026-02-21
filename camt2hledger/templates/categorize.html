@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}Categoriseren{% endblock %}
+
+{% block head %}
+<style>
+    .triage-progress {
+        background: #e9ecef;
+        border-radius: 0.5rem;
+        height: 0.5rem;
+        margin-bottom: 1rem;
+        overflow: hidden;
+    }
+    .triage-progress-bar {
+        background: var(--success);
+        height: 100%;
+        transition: width 0.3s;
+    }
+    .triage-nav {
+        display: flex;
+        gap: 0.75rem;
+        align-items: center;
+        margin-bottom: 1rem;
+    }
+    .action-row {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    .action-row input { flex: 1; min-width: 250px; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if not current %}
+<div class="card" style="text-align:center; padding:3rem;">
+    <h1>Alles gecategoriseerd!</h1>
+    <p class="text-muted mt-1">Er zijn geen transacties meer met "te-categoriseren".</p>
+    <a href="/" class="btn btn-primary mt-2">Terug naar overzicht</a>
+</div>
+{% else %}
+
+<div class="triage-nav">
+    <h1 style="margin:0">Categoriseren</h1>
+    <span class="text-muted">{{ idx + 1 }} van {{ total }} resterend</span>
+    {% if idx > 0 %}
+    <a href="/categorize?idx={{ idx - 1 }}" class="btn btn-outline btn-sm">&laquo; Vorige</a>
+    {% endif %}
+    <a href="/categorize?idx={{ idx + 1 }}" class="btn btn-outline btn-sm" id="skip-btn">Overslaan &raquo;</a>
+</div>
+
+{% set done = total - (total) %}
+<div class="triage-progress">
+    <div class="triage-progress-bar" style="width: {{ ((idx) / total * 100) if total > 0 else 0 }}%"></div>
+</div>
+
+<div id="msg"></div>
+
+<div class="card">
+    <dl class="detail-grid">
+        <dt>Datum</dt>
+        <dd>{{ current.tx.date }}</dd>
+        <dt>Bedrag</dt>
+        <dd class="amount {% if current.tx.direction == 'DBIT' %}amount-dbit{% else %}amount-crdt{% endif %}" style="font-size:1.2rem;">
+            {% if current.tx.direction == 'DBIT' %}-{% endif %}{{ "%.2f"|format(current.tx.amount) }} {{ current.tx.currency }}
+        </dd>
+        <dt>Eigen rekening</dt>
+        <dd>{{ current.tx.own_iban }}</dd>
+        <dt>Tegenpartij</dt>
+        <dd><strong>{{ current.tx.counterparty_name or '—' }}</strong></dd>
+        <dt>Tegenpartij IBAN</dt>
+        <dd>{{ current.tx.counterparty_iban or '—' }}</dd>
+        <dt>Omschrijving</dt>
+        <dd>{{ current.tx.description or '—' }}</dd>
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Tokens</h2>
+    <p class="text-sm text-muted mb-1">Klik op tokens voor het regex-patroon. Of typ direct een patroon.</p>
+    <div class="flex gap-1 items-center mb-1">
+        <span class="text-sm" style="font-weight:600;">Modus:</span>
+        <button type="button" class="btn btn-sm mode-btn active" id="mode-or" onclick="setMode('or')">OF (een van)</button>
+        <button type="button" class="btn btn-sm mode-btn" id="mode-and" onclick="setMode('and')">EN (alle)</button>
+        <button type="button" class="btn btn-sm mode-btn" id="mode-not" onclick="setMode('not')">NIET (uitsluiten)</button>
+    </div>
+    <div id="token-container">
+        {% for tok in tokens %}
+        <button type="button"
+                class="token-btn type-{{ tok.type }}"
+                data-token="{{ tok.text }}"
+                onclick="toggleToken(this)">{{ tok.text }}</button>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="card">
+    <h2>Toewijzen</h2>
+
+    <div class="action-row mb-1">
+        <label style="font-weight:600; white-space:nowrap;">Categorie:</label>
+        <input type="text" id="account-input" list="account-list" placeholder="{% if current and current.tx.direction == 'DBIT' %}uitgaven:...{% else %}inkomsten:...{% endif %}" style="width:350px;">
+        <button class="btn btn-outline btn-sm" onclick="addCategory()" title="Nieuwe categorie toevoegen">+</button>
+        <label class="text-sm text-muted" style="white-space:nowrap; cursor:pointer;">
+            <input type="checkbox" id="show-all-accounts" onchange="toggleAllAccounts()"> Toon alle
+        </label>
+        <datalist id="account-list">
+            {% for acct in accounts %}
+            <option value="{{ acct }}">
+            {% endfor %}
+        </datalist>
+        <datalist id="all-account-list">
+            {% for acct in all_accounts %}
+            <option value="{{ acct }}">
+            {% endfor %}
+        </datalist>
+    </div>
+
+    <div class="action-row mb-1">
+        <label style="font-weight:600; white-space:nowrap;">Patroon:</label>
+        <input type="text" id="pattern-input" placeholder="TOKEN1|TOKEN2 (leeg = alleen deze transactie)"
+               style="width:350px; font-family:monospace; font-size:0.9rem;"
+               oninput="schedulePreview()">
+    </div>
+
+    <div class="action-row mb-1">
+        <label style="font-weight:600; white-space:nowrap;">Eigen rekening:</label>
+        <select id="own-iban-input" style="width:350px;" onchange="schedulePreview()">
+            <option value="">Alle rekeningen</option>
+            {% for iban in own_ibans %}
+            <option value="{{ iban }}">{{ iban }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="flex gap-1 mt-1">
+        <button class="btn btn-success" onclick="saveAsRule()">Opslaan als regel</button>
+        <button class="btn btn-primary" onclick="saveAsOverride()">Alleen deze transactie</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Preview <span id="preview-count" class="text-muted text-sm"></span></h2>
+    <div id="pattern-error" class="text-sm" style="color: var(--danger);"></div>
+    <div id="preview-list" class="preview-list">
+        <p class="text-muted text-sm">Selecteer tokens of typ een patroon om matchende transacties te zien.</p>
+    </div>
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const txId = '{{ current.id if current else "" }}';
+const currentIdx = {{ idx }};
+let previewTimer = null;
+let combineMode = 'or';
+
+function toggleAllAccounts() {
+    const input = document.getElementById('account-input');
+    const showAll = document.getElementById('show-all-accounts').checked;
+    input.setAttribute('list', showAll ? 'all-account-list' : 'account-list');
+}
+
+function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getSelectedTokens() {
+    return Array.from(document.querySelectorAll('.token-btn.selected')).map(b => b.dataset.token);
+}
+
+function buildPattern(tokens) {
+    if (tokens.length === 0) return '';
+    const escaped = tokens.map(t => escapeRegex(t));
+    if (combineMode === 'or') {
+        return escaped.join('|');
+    } else if (combineMode === 'and') {
+        return escaped.map(t => '(?=.*' + t + ')').join('');
+    } else {
+        return escaped.map(t => '(?!.*' + t + ')').join('');
+    }
+}
+
+function setMode(mode) {
+    combineMode = mode;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('mode-' + mode).classList.add('active');
+    rebuildPattern();
+}
+
+function rebuildPattern() {
+    const tokens = getSelectedTokens();
+    if (tokens.length > 0) {
+        document.getElementById('pattern-input').value = buildPattern(tokens);
+    }
+    schedulePreview();
+}
+
+function toggleToken(btn) {
+    btn.classList.toggle('selected');
+    rebuildPattern();
+}
+
+function schedulePreview() {
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(doPreview, 300);
+}
+
+function doPreview() {
+    const pattern = document.getElementById('pattern-input').value.trim();
+    const errEl = document.getElementById('pattern-error');
+    const countEl = document.getElementById('preview-count');
+    const listEl = document.getElementById('preview-list');
+
+    if (!pattern) {
+        listEl.innerHTML = '<p class="text-muted text-sm">Selecteer tokens of typ een patroon om matchende transacties te zien.</p>';
+        countEl.textContent = '';
+        errEl.textContent = '';
+        return;
+    }
+
+    const ownIban = document.getElementById('own-iban-input') ? document.getElementById('own-iban-input').value : '';
+    let previewUrl = '/api/preview_rule?pattern=' + encodeURIComponent(pattern);
+    if (ownIban) previewUrl += '&own_iban=' + encodeURIComponent(ownIban);
+    fetch(previewUrl)
+    .then(r => r.json())
+    .then(data => {
+        if (data.error) { errEl.textContent = data.error; return; }
+        errEl.textContent = '';
+        countEl.textContent = '(' + data.count + ' transacties)';
+        if (data.matches.length === 0) {
+            listEl.innerHTML = '<p class="text-muted text-sm">Geen matches.</p>';
+            return;
+        }
+        let html = '<table><thead><tr><th>Datum</th><th>Tegenpartij</th><th>IBAN</th><th>Omschrijving</th><th class="amount">Bedrag</th></tr></thead><tbody>';
+        for (const m of data.matches) {
+            const cls = m.direction === 'DBIT' ? 'amount-dbit' : 'amount-crdt';
+            const sign = m.direction === 'DBIT' ? '-' : '';
+            html += '<tr><td>' + m.date + '</td><td>' + m.counterparty_name + '</td><td class="text-sm text-muted">' + m.counterparty_iban + '</td><td class="text-sm">' + m.description + '</td><td class="amount ' + cls + '">' + sign + m.amount + '</td></tr>';
+        }
+        html += '</tbody></table>';
+        listEl.innerHTML = html;
+    });
+}
+
+function addCategory() {
+    const input = document.getElementById('account-input');
+    const name = input.value.trim();
+    if (!name) { showMsg('Typ eerst een categorienaam.', false); return; }
+    fetch('/api/category', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: name})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            // Add to datalist so it's available immediately
+            const dl = document.getElementById('account-list');
+            if (!Array.from(dl.options).some(o => o.value === name)) {
+                const opt = document.createElement('option');
+                opt.value = name;
+                dl.appendChild(opt);
+            }
+            showMsg('Categorie toegevoegd: ' + name, true);
+        } else {
+            showMsg(data.error || 'Fout', false);
+        }
+    });
+}
+
+function showMsg(text, ok) {
+    const el = document.getElementById('msg');
+    el.className = ok ? 'msg msg-success' : 'msg msg-error';
+    el.textContent = text;
+}
+
+function goNext() {
+    window.location.href = '/categorize?idx=' + currentIdx;
+}
+
+function saveAsRule() {
+    const pattern = document.getElementById('pattern-input').value.trim();
+    const account = document.getElementById('account-input').value.trim();
+    if (!pattern) { showMsg('Selecteer tokens of typ een patroon.', false); return; }
+    if (!account) { showMsg('Kies een categorie.', false); return; }
+
+    fetch('/api/rule', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({pattern: pattern, account: account, own_iban: document.getElementById('own-iban-input') ? document.getElementById('own-iban-input').value : ''})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Regel aangemaakt! Laden volgende...', true);
+            setTimeout(goNext, 700);
+        } else {
+            showMsg(data.error || 'Fout bij opslaan', false);
+        }
+    });
+}
+
+function saveAsOverride() {
+    const account = document.getElementById('account-input').value.trim();
+    if (!account) { showMsg('Kies een categorie.', false); return; }
+
+    fetch('/api/override', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tx_id: txId, account: account})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            showMsg('Override opgeslagen! Laden volgende...', true);
+            setTimeout(goNext, 700);
+        } else {
+            showMsg(data.error || 'Fout bij opslaan', false);
+        }
+    });
+}
+</script>
+{% endblock %}

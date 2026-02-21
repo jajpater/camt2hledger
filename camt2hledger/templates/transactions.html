@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Transacties{% endblock %}
+
+{% block content %}
+<h1>Transacties <span class="text-muted text-sm">({{ total }})</span></h1>
+
+<form class="filters" method="get" action="/">
+    <input type="text" name="q" value="{{ q }}" placeholder="Zoeken...">
+    <select name="account">
+        <option value="">Alle categorieën</option>
+        {% for cat in all_categories %}
+        <option value="{{ cat }}" {% if cat == acct_filter %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+    </select>
+    <select name="source">
+        <option value="">Alle bronnen</option>
+        <option value="rule" {% if source_filter == 'rule' %}selected{% endif %}>Regel</option>
+        <option value="override" {% if source_filter == 'override' %}selected{% endif %}>Override</option>
+        <option value="default" {% if source_filter == 'default' %}selected{% endif %}>Niet gecategoriseerd</option>
+    </select>
+    <select name="direction">
+        <option value="">Alle richtingen</option>
+        <option value="DBIT" {% if direction_filter == 'DBIT' %}selected{% endif %}>Uitgaven (DBIT)</option>
+        <option value="CRDT" {% if direction_filter == 'CRDT' %}selected{% endif %}>Inkomsten (CRDT)</option>
+    </select>
+    <input type="text" name="iban" value="{{ iban_filter }}" placeholder="IBAN filter...">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    {% if q or acct_filter or source_filter or iban_filter or direction_filter %}
+    <a href="/" class="btn btn-outline">Reset</a>
+    {% endif %}
+</form>
+
+<div id="inline-msg"></div>
+
+<datalist id="account-list">
+    {% for acct in all_accounts %}
+    <option value="{{ acct }}">
+    {% endfor %}
+</datalist>
+
+<div class="card" style="padding: 0; overflow-x: auto;">
+<table>
+    <thead>
+        <tr>
+            <th><input type="checkbox" id="select-all" onchange="toggleSelectAll(this)"></th>
+            <th>Datum</th>
+            <th>Rekening</th>
+            <th>Tegenpartij</th>
+            <th>Omschrijving</th>
+            <th class="amount">Bedrag</th>
+            <th>Categorie</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in items %}
+        <tr id="row-{{ item.id }}">
+            <td><input type="checkbox" class="tx-select" value="{{ item.id }}" onchange="updateBatchBar()"></td>
+            <td style="white-space:nowrap">
+                <a href="/tx/{{ item.id }}">{{ item.tx.date }}</a>
+            </td>
+            <td class="text-sm text-muted" style="white-space:nowrap">{{ item.tx.own_iban[-4:] if item.tx.own_iban else '—' }}</td>
+            <td>
+                {{ item.tx.counterparty_name or '—' }}
+                {% if item.tx.counterparty_iban %}
+                <br><span class="text-muted text-sm">{{ item.tx.counterparty_iban }}</span>
+                {% endif %}
+            </td>
+            <td class="text-sm" style="max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ item.tx.description }}">{{ clean_desc(item.tx.description) or '—' }}</td>
+            <td class="amount {% if item.tx.direction == 'DBIT' %}amount-dbit{% else %}amount-crdt{% endif %}">
+                {% if item.tx.direction == 'DBIT' %}-{% endif %}{{ "%.2f"|format(item.tx.amount) }}
+            </td>
+            <td class="text-sm cat-cell" id="cat-{{ item.id }}">
+                <span class="cat-display" onclick="startEdit('{{ item.id }}', '{{ item.category }}')">
+                    {{ item.category }}
+                    <span class="badge badge-{{ item.source }}">{{ item.source }}</span>
+                </span>
+                <span class="cat-edit" style="display:none">
+                    <input type="text" list="account-list" class="cat-input" value="{{ item.category }}"
+                           onkeydown="if(event.key==='Enter')saveOverride('{{ item.id }}',this.value);if(event.key==='Escape')cancelEdit('{{ item.id }}');"
+                           style="width:200px; font-size:0.8rem; padding:0.2rem 0.4rem;">
+                    <button class="btn btn-success btn-sm" onclick="saveOverride('{{ item.id }}',this.previousElementSibling.value)">OK</button>
+                    <button class="btn btn-outline btn-sm" onclick="cancelEdit('{{ item.id }}')">X</button>
+                </span>
+            </td>
+            <td>
+                <a href="/rules/new?from_tx={{ item.id }}" class="btn btn-outline btn-sm" title="Regel aanmaken">R+</a>
+            </td>
+        </tr>
+        {% endfor %}
+        {% if not items %}
+        <tr><td colspan="8" class="text-muted" style="text-align:center; padding:2rem">Geen transacties gevonden</td></tr>
+        {% endif %}
+    </tbody>
+</table>
+</div>
+
+<div id="batch-bar" style="display:none; position:sticky; bottom:0; background:#1e293b; color:#fff; padding:0.6rem 1rem; border-radius:0.5rem 0.5rem 0 0; z-index:100; box-shadow:0 -2px 8px rgba(0,0,0,0.2);">
+    <div class="flex gap-1 items-center">
+        <span id="batch-count" style="font-weight:600;"></span>
+        <input type="text" id="batch-account" list="account-list" placeholder="Categorie..." style="width:280px; font-size:0.85rem; padding:0.3rem 0.5rem;">
+        <button class="btn btn-success btn-sm" onclick="batchAssign()">Toewijzen</button>
+        <button class="btn btn-outline btn-sm" onclick="clearSelection()" style="color:#fff; border-color:#fff;">Deselecteren</button>
+    </div>
+</div>
+
+{% if total_pages > 1 %}
+<div class="pagination">
+    {% if page > 1 %}
+    <a href="?page={{ page - 1 }}&q={{ q }}&account={{ acct_filter }}&source={{ source_filter }}&iban={{ iban_filter }}&direction={{ direction_filter }}" class="btn btn-outline btn-sm">&laquo; Vorige</a>
+    {% endif %}
+    <span class="text-muted text-sm">Pagina {{ page }} van {{ total_pages }}</span>
+    {% if page < total_pages %}
+    <a href="?page={{ page + 1 }}&q={{ q }}&account={{ acct_filter }}&source={{ source_filter }}&iban={{ iban_filter }}&direction={{ direction_filter }}" class="btn btn-outline btn-sm">Volgende &raquo;</a>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+function startEdit(tid, current) {
+    const cell = document.getElementById('cat-' + tid);
+    cell.querySelector('.cat-display').style.display = 'none';
+    const editSpan = cell.querySelector('.cat-edit');
+    editSpan.style.display = 'inline';
+    const input = editSpan.querySelector('input');
+    input.value = current;
+    input.focus();
+    input.select();
+}
+
+function cancelEdit(tid) {
+    const cell = document.getElementById('cat-' + tid);
+    cell.querySelector('.cat-display').style.display = '';
+    cell.querySelector('.cat-edit').style.display = 'none';
+}
+
+function toggleSelectAll(master) {
+    document.querySelectorAll('.tx-select').forEach(cb => { cb.checked = master.checked; });
+    updateBatchBar();
+}
+
+function getSelectedIds() {
+    return Array.from(document.querySelectorAll('.tx-select:checked')).map(cb => cb.value);
+}
+
+function updateBatchBar() {
+    const ids = getSelectedIds();
+    const bar = document.getElementById('batch-bar');
+    if (ids.length > 0) {
+        bar.style.display = '';
+        document.getElementById('batch-count').textContent = ids.length + ' geselecteerd';
+    } else {
+        bar.style.display = 'none';
+    }
+}
+
+function clearSelection() {
+    document.querySelectorAll('.tx-select').forEach(cb => { cb.checked = false; });
+    document.getElementById('select-all').checked = false;
+    updateBatchBar();
+}
+
+function batchAssign() {
+    const ids = getSelectedIds();
+    const account = document.getElementById('batch-account').value.trim();
+    if (!account) { alert('Kies eerst een categorie.'); return; }
+    if (!ids.length) return;
+
+    Promise.all(ids.map(tid =>
+        fetch('/api/override', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({tx_id: tid, account: account})
+        }).then(r => r.json())
+    ))
+    .then(results => {
+        const ok = results.filter(r => r.ok).length;
+        const msg = document.getElementById('inline-msg');
+        msg.className = 'msg msg-success';
+        msg.textContent = ok + ' transactie(s) toegewezen aan ' + account;
+        // Update the UI
+        ids.forEach(tid => {
+            const cell = document.getElementById('cat-' + tid);
+            if (cell) {
+                const display = cell.querySelector('.cat-display');
+                display.innerHTML = account + ' <span class="badge badge-override">override</span>';
+                display.setAttribute('onclick', "startEdit('" + tid + "', '" + account.replace(/'/g, "\\'") + "')");
+            }
+        });
+        clearSelection();
+        setTimeout(() => { msg.className = 'msg'; }, 3000);
+    });
+}
+
+function saveOverride(tid, account) {
+    account = account.trim();
+    if (!account) return;
+    fetch('/api/override', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tx_id: tid, account: account})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.ok) {
+            const cell = document.getElementById('cat-' + tid);
+            const display = cell.querySelector('.cat-display');
+            display.innerHTML = account + ' <span class="badge badge-override">override</span>';
+            display.setAttribute('onclick', "startEdit('" + tid + "', '" + account.replace(/'/g, "\\'") + "')");
+            cancelEdit(tid);
+            const msg = document.getElementById('inline-msg');
+            msg.className = 'msg msg-success';
+            msg.textContent = 'Override opgeslagen: ' + account;
+            setTimeout(() => { msg.className = 'msg'; }, 2000);
+        } else {
+            alert(data.error || 'Fout bij opslaan');
+        }
+    });
+}
+</script>
+{% endblock %}
