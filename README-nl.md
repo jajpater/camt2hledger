@@ -78,7 +78,19 @@ Als `regels.rules` of `accounts.json` in de data-directory staat, wordt die gebr
 
 ### Configuratiemap aanmaken
 
-Bij het eerste gebruik maakt `camt2hledger` automatisch `~/.config/camt2hledger/` aan. Kopieer je bestaande bestanden erheen om ze te delen:
+Bij het eerste gebruik maakt `camt2hledger` automatisch `~/.config/camt2hledger/` aan.
+
+**Met Home Manager (aanbevolen):** beheer configbestanden declaratief vanuit je (privé) NixOS-config repo:
+
+```nix
+# home.nix
+xdg.configFile."camt2hledger/regels.rules".source = ./camt2hledger/regels.rules;
+xdg.configFile."camt2hledger/accounts.json".source = ./camt2hledger/accounts.json;
+```
+
+Na `home-manager switch` staan de bestanden als symlinks in `~/.config/camt2hledger/`.
+
+**Zonder Nix:** kopieer je bestanden handmatig:
 
 ```bash
 cp regels.rules accounts.json ~/.config/camt2hledger/
